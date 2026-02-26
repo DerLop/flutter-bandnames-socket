@@ -2,7 +2,11 @@ import 'dart:io';
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:pie_chart/pie_chart.dart';
+import 'package:provider/provider.dart';
+
 import 'package:band_names/models/band.dart';
+import 'package:band_names/services/socket_service.dart';
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -13,22 +17,61 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   List<Band> bands = [
-    Band(id: '1', name: 'Bad Bunny', votes: 5),
-    Band(id: '2', name: 'Eminem', votes: 3),
-    Band(id: '3', name: 'Skrillex', votes: 3),
-    Band(id: '4', name: 'Marshmello', votes: 4),
+    //Band(id: '1', name: 'Bad Bunny', votes: 5),
+    //Band(id: '2', name: 'Eminem', votes: 3),
+    //Band(id: '3', name: 'Skrillex', votes: 3),
+    //Band(id: '4', name: 'Marshmello', votes: 4),
   ];
+
+  @override
+  void initState() {
+    // TODO: implement initState
+    final sockectService = Provider.of<SocketService>(context, listen: false);
+
+    _handleActiveBands(dynamic payload) {
+      bands = (payload as List).map((banda) => Band.fromMap(banda)).toList();
+      setState(() {});
+    }
+
+    sockectService.socket.on('active-bands', _handleActiveBands);
+    super.initState();
+  }
+
+  @override
+  void dispose() {
+    // TODO: implement dispose
+    final sockectService = Provider.of<SocketService>(context, listen: false);
+    sockectService.socket.off('active-bands');
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
+    final sockectService = Provider.of<SocketService>(context);
     return Scaffold(
       appBar: AppBar(
         elevation: 1,
         title: Text('BandNames', style: TextStyle(color: Colors.black87)),
         backgroundColor: Colors.white,
+        actions: [
+          Container(
+            margin: EdgeInsets.only(right: 10),
+            child: sockectService.serverStatus == ServerStatus.Online
+                ? Icon(Icons.check_circle, color: Colors.blue[300])
+                : Icon(Icons.offline_bolt, color: Colors.red),
+          ),
+        ],
       ),
-      body: ListView.builder(
-        itemCount: bands.length,
-        itemBuilder: (context, i) => _bandTile(bands[i]),
+      body: Column(
+        children: [
+          _showGraph(),
+          Expanded(
+            child: ListView.builder(
+              itemCount: bands.length,
+              itemBuilder: (context, i) => _bandTile(bands[i]),
+            ),
+          ),
+        ],
       ),
       floatingActionButton: FloatingActionButton(
         elevation: 1,
@@ -39,19 +82,19 @@ class _HomePageState extends State<HomePage> {
   }
 
   Widget _bandTile(Band band) {
+    final sockectService = Provider.of<SocketService>(context, listen: false);
     return Dismissible(
       key: Key(band.id),
       direction: DismissDirection.startToEnd,
-      onDismissed: (direction) {
-        
-      },
+      onDismissed: (_) => sockectService.emit('delete-band', {'id': band.id}),
       background: Container(
         padding: EdgeInsets.only(left: 8.0),
         height: 20,
         color: Colors.red,
-        child: Align(alignment: Alignment.centerLeft,
-        child: Text('Borrar', style: TextStyle(color: Colors.white, ),)),
-        
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: Text('Borrar', style: TextStyle(color: Colors.white)),
+        ),
       ),
       child: ListTile(
         leading: CircleAvatar(
@@ -60,9 +103,7 @@ class _HomePageState extends State<HomePage> {
         ),
         title: Text(band.name),
         trailing: Text('${band.votes}', style: TextStyle(fontSize: 20)),
-        onTap: () {
-          
-        },
+        onTap: () => sockectService.emit('vote-band', {'id': band.id}),
       ),
     );
   }
@@ -73,54 +114,100 @@ class _HomePageState extends State<HomePage> {
     if (Platform.isAndroid) {
       return showDialog(
         context: context,
-        builder: (context) {
-          return AlertDialog(
-            title: Text('New band name'),
-            content: TextField(controller: textController),
-            actions: [
-              MaterialButton(
-                elevation: 5,
-                color: Colors.blue,
-                onPressed: () => addNewBandToList(textController.text),
-                child: Text('Add'),
-              ),
-            ],
-          );
-        },
+        builder: (_) => AlertDialog(
+          title: Text('New band name'),
+          content: TextField(controller: textController),
+          actions: [
+            MaterialButton(
+              elevation: 5,
+              color: Colors.blue,
+              onPressed: () => addNewBandToList(textController.text),
+              child: Text('Add'),
+            ),
+          ],
+        ),
       );
     }
 
     showCupertinoDialog(
-      context: context, 
-      builder: (_){
-        return CupertinoAlertDialog(
-          title: Text('New band name'),
-          content: CupertinoTextField(
-            controller: textController,
+      context: context,
+      builder: (_) => CupertinoAlertDialog(
+        title: Text('New band name'),
+        content: CupertinoTextField(controller: textController),
+        actions: [
+          CupertinoDialogAction(
+            isDefaultAction: true,
+            child: Text('Add'),
+            onPressed: () => addNewBandToList(textController.text),
           ),
-          actions: [
-            CupertinoDialogAction(
-              isDefaultAction: true,
-              child: Text('Add'),
-              onPressed: () => addNewBandToList(textController.text),
-              ),
-              CupertinoDialogAction(
-              isDestructiveAction: true,
-              child: Text('Dismis'),
-              onPressed: () => Navigator.pop(context)
-              )
-          ],
-        );
-      }
-      );
+          CupertinoDialogAction(
+            isDestructiveAction: true,
+            child: Text('Dismis'),
+            onPressed: () => Navigator.pop(context),
+          ),
+        ],
+      ),
+    );
   }
 
   void addNewBandToList(String name) {
-   
     if (name.length > 1) {
-      bands.add(Band(id: DateTime.now().toString(), name: name, votes: 0));
+      //bands.add(Band(id: DateTime.now().toString(), name: name, votes: 0));
+      final sockectService = Provider.of<SocketService>(context, listen: false);
+      sockectService.emit('add-band', {'name': name});
       setState(() {});
     }
     Navigator.pop(context);
+  }
+
+  Widget _showGraph() {
+    Map<String, double> dataMap = new Map();
+    //dataMap.putIfAbsent('Flutter', ()=> 5);
+
+    bands.forEach((band) {
+      dataMap.putIfAbsent(band.name, band.votes.toDouble);
+    });
+
+    final List<Color> colorList = [
+      ?Colors.blue[50], 
+     ?Colors.blue[200],
+     ?Colors.pink[50], 
+     ?Colors.pink[200],
+     ?Colors.yellow[50], 
+     ?Colors.yellow[200],
+     
+     
+     ];
+
+    return Container(
+      padding: EdgeInsets.only(top: 20),
+      width: double.infinity,
+      height: 200,
+      child: PieChart(
+        dataMap: dataMap,
+        animationDuration: Duration(milliseconds: 800),
+        colorList: colorList,
+        initialAngleInDegree: 0,
+        chartType: ChartType.ring,
+        ringStrokeWidth: 32,
+        centerText: "Bandas Votadas",
+        legendOptions: LegendOptions(
+          showLegendsInRow: false,
+          legendPosition: LegendPosition.right,
+          showLegends: true,
+        
+          legendTextStyle: TextStyle(fontWeight: FontWeight.bold),
+        ),
+        chartValuesOptions: ChartValuesOptions(
+          showChartValueBackground: true,
+          showChartValues: true,
+          showChartValuesInPercentage: false,
+          showChartValuesOutside: false,
+          decimalPlaces: 0,
+        ),
+        // gradientList: ---To add gradient colors---
+        // emptyColorGradient: ---Empty Color gradient---
+      ),
+    );
   }
 }
